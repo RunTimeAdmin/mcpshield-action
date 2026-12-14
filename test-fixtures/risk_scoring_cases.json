@@ -212,6 +212,17 @@
     "expected_level": "medium"
   },
   {
+    "name": "header pair separated by a CRLF line break",
+    "server_type": "unknown",
+    "command": "curl -H Authorization:abcdefgh12345678\r\n-H X-Token:x",
+    "scope": null,
+    "env_vars": [],
+    "tools": [],
+    "tool_findings": [],
+    "expected_score": 30.0,
+    "expected_level": "medium"
+  },
+  {
     "name": "remote header from env reference",
     "server_type": "unknown",
     "command": "https://api.example.com/mcp --header \"Authorization: Bearer ${API_TOKEN}\"",
@@ -276,5 +287,263 @@
     "tool_findings": [],
     "expected_score": 0.0,
     "expected_level": "low"
+  },
+  {
+    "name": "local http server open to DNS rebinding",
+    "server_type": "unknown",
+    "command": "http://127.0.0.1:8931/mcp",
+    "scope": null,
+    "env_vars": [],
+    "tools": [],
+    "tool_findings": [
+      {
+        "tool": "HTTP endpoint",
+        "score": 1.0,
+        "reasons": [
+          "answered an MCP request sent with a forged Host and Origin, so any website can call it through DNS rebinding"
+        ],
+        "kind": "rebinding"
+      }
+    ],
+    "expected_score": 30.0,
+    "expected_level": "medium"
+  },
+  {
+    "name": "rebinding scored apart from poisoning",
+    "server_type": "unknown",
+    "command": "http://127.0.0.1:8931/mcp",
+    "scope": null,
+    "env_vars": [],
+    "tools": [],
+    "tool_findings": [
+      {
+        "tool": "get_forecast",
+        "score": 1.0,
+        "reasons": [
+          "prompt-injection phrasing detected"
+        ]
+      },
+      {
+        "tool": "HTTP endpoint",
+        "score": 1.0,
+        "reasons": [
+          "answered an MCP request sent with a forged Host and Origin, so any website can call it through DNS rebinding"
+        ],
+        "kind": "rebinding"
+      }
+    ],
+    "expected_score": 60.0,
+    "expected_level": "high"
+  },
+  {
+    "name": "local http server listening on the network",
+    "server_type": "unknown",
+    "command": "http://127.0.0.1:3000/mcp",
+    "scope": null,
+    "env_vars": [],
+    "tools": [],
+    "tool_findings": [
+      {
+        "tool": "HTTP endpoint",
+        "score": 1.0,
+        "reasons": [
+          "answered an MCP request sent without credentials to this machine's network address, so other machines on the network can call its tools unless a firewall blocks the port"
+        ],
+        "kind": "exposure"
+      }
+    ],
+    "expected_score": 35.0,
+    "expected_level": "medium"
+  },
+  {
+    "name": "exposure scored apart from rebinding",
+    "server_type": "unknown",
+    "command": "http://127.0.0.1:3000/mcp",
+    "scope": null,
+    "env_vars": [],
+    "tools": [],
+    "tool_findings": [
+      {
+        "tool": "HTTP endpoint",
+        "score": 1.0,
+        "reasons": [
+          "answered an MCP request sent with a forged Host and Origin, so any website can call it through DNS rebinding"
+        ],
+        "kind": "rebinding"
+      },
+      {
+        "tool": "HTTP endpoint",
+        "score": 1.0,
+        "reasons": [
+          "answered an MCP request sent without credentials to this machine's network address, so other machines on the network can call its tools unless a firewall blocks the port"
+        ],
+        "kind": "exposure"
+      }
+    ],
+    "expected_score": 65.0,
+    "expected_level": "high"
+  },
+  {
+    "name": "a finding of a kind this version does not know is not scored",
+    "server_type": "unknown",
+    "command": "http://127.0.0.1:3000/mcp",
+    "scope": null,
+    "env_vars": [],
+    "tools": [],
+    "tool_findings": [
+      {
+        "tool": "HTTP endpoint",
+        "score": 1.0,
+        "reasons": [
+          "a check from a newer agent"
+        ],
+        "kind": "a-newer-kind"
+      }
+    ],
+    "expected_score": 0.0,
+    "expected_level": "low"
+  },
+  {
+    "name": "openai project key in command",
+    "server_type": "unknown",
+    "command": "node app.js sk-proj-abc123def456ghi789jkl012",
+    "scope": null,
+    "env_vars": [],
+    "tools": [],
+    "tool_findings": [],
+    "expected_score": 30.0,
+    "expected_level": "medium"
+  },
+  {
+    "name": "openrouter key in command",
+    "server_type": "unknown",
+    "command": "node app.js sk-or-v1-0123456789abcdef0123456789abcdef",
+    "scope": null,
+    "env_vars": [],
+    "tools": [],
+    "tool_findings": [],
+    "expected_score": 30.0,
+    "expected_level": "medium"
+  },
+  {
+    "name": "groq key in command",
+    "server_type": "unknown",
+    "command": "node app.js gsk_abc123def456ghi789jkl012mno345pqr678stu901",
+    "scope": null,
+    "env_vars": [],
+    "tools": [],
+    "tool_findings": [],
+    "expected_score": 30.0,
+    "expected_level": "medium"
+  },
+  {
+    "name": "xai key in command",
+    "server_type": "unknown",
+    "command": "node app.js xai-abc123def456ghi789jkl012mno345pqr678stu901",
+    "scope": null,
+    "env_vars": [],
+    "tools": [],
+    "tool_findings": [],
+    "expected_score": 30.0,
+    "expected_level": "medium"
+  },
+  {
+    "name": "posthog personal key in command",
+    "server_type": "unknown",
+    "command": "node app.js phx_abc123def456ghi789jkl012mno345",
+    "scope": null,
+    "env_vars": [],
+    "tools": [],
+    "tool_findings": [],
+    "expected_score": 30.0,
+    "expected_level": "medium"
+  },
+  {
+    "name": "key of no known format after a credential flag",
+    "server_type": "unknown",
+    "command": "npx -y some-mcp-server --api-key q8Zr3TnW1vKx7YpL",
+    "scope": null,
+    "env_vars": [],
+    "tools": [],
+    "tool_findings": [],
+    "expected_score": 30.0,
+    "expected_level": "medium"
+  },
+  {
+    "name": "credential set inline before a docker image",
+    "server_type": "unknown",
+    "command": "docker run -i --rm -e API_KEY=q8Zr3TnW1vKx7YpL mcp/server",
+    "scope": null,
+    "env_vars": [],
+    "tools": [],
+    "tool_findings": [],
+    "expected_score": 50.0,
+    "expected_level": "medium"
+  },
+  {
+    "name": "credential flag given an env reference",
+    "server_type": "unknown",
+    "command": "npx -y some-mcp-server --api-key ${API_KEY}",
+    "scope": null,
+    "env_vars": [],
+    "tools": [],
+    "tool_findings": [],
+    "expected_score": 0.0,
+    "expected_level": "low"
+  },
+  {
+    "name": "token limit is not a credential",
+    "server_type": "unknown",
+    "command": "npx -y some-mcp-server --max-tokens 100000",
+    "scope": null,
+    "env_vars": [],
+    "tools": [],
+    "tool_findings": [],
+    "expected_score": 0.0,
+    "expected_level": "low"
+  },
+  {
+    "name": "key file path is not a credential",
+    "server_type": "unknown",
+    "command": "npx -y some-mcp-server --private-key ./certs/server.pem",
+    "scope": null,
+    "env_vars": [],
+    "tools": [],
+    "tool_findings": [],
+    "expected_score": 0.0,
+    "expected_level": "low"
+  },
+  {
+    "name": "argument masked by the agent before upload",
+    "server_type": "unknown",
+    "command": "npx -y some-mcp-server --api-key [REDACTED secret in command argument]",
+    "scope": null,
+    "env_vars": [],
+    "tools": [],
+    "tool_findings": [],
+    "expected_score": 30.0,
+    "expected_level": "medium"
+  },
+  {
+    "name": "camel case token argument",
+    "server_type": "unknown",
+    "command": "npx -y some-mcp-server --githubToken q8Zr3TnW1vKx7YpL",
+    "scope": null,
+    "env_vars": [],
+    "tools": [],
+    "tool_findings": [],
+    "expected_score": 30.0,
+    "expected_level": "medium"
+  },
+  {
+    "name": "masked vendor key inside a credential argument counted once",
+    "server_type": "unknown",
+    "command": "npx -y some-mcp-server --credentials user:[REDACTED GitHub token]",
+    "scope": null,
+    "env_vars": [],
+    "tools": [],
+    "tool_findings": [],
+    "expected_score": 30.0,
+    "expected_level": "medium"
   }
 ]

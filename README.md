@@ -25,7 +25,7 @@ jobs:
   mcp-scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: RunTimeAdmin/mcpshield-action@v1
         with:
           fail-on: high   # critical | high | medium | low | never
@@ -56,7 +56,7 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: RunTimeAdmin/mcpshield-action@v1
         with:
           fail-on: high
@@ -89,7 +89,8 @@ jobs:
 
 This scores **config-level** signals: shell/exec server types, direct shell
 commands, sensitive filesystem scopes, credential-shaped env var names, and
-hardcoded credentials, including a key in a remote server's URL or headers. It
+hardcoded credentials, including a key in a remote server's URL or headers or a
+value passed to a credential-named argument (`--api-key`, `API_KEY=`). It
 **cannot** see what a server's tools actually do — tool-description poisoning and
 CVE/KEV enrichment need a live connection to the running server. For that, run
 the free [MCPShield agent](https://mcpshield.app) with `--deep`. This action is
