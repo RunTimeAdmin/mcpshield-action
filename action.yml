@@ -47,16 +47,22 @@ runs:
   steps:
     - id: scan
       shell: bash
+      # Inputs reach the script as environment variables, never pasted into its
+      # text, so a quote or `$(...)` in an input is data, not shell code.
       env:
         MCPSHIELD_GITHUB_TOKEN: ${{ inputs.github-token }}
+        MCPSHIELD_PATHS: ${{ inputs.paths }}
+        MCPSHIELD_FAIL_ON: ${{ inputs.fail-on }}
+        MCPSHIELD_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        MCPSHIELD_COMMENT: ${{ inputs.comment }}
       run: |
         PY="$(command -v python3 || command -v python || true)"
         if [ -z "$PY" ]; then
           echo "::error::Python 3 is required to run the MCPShield scan but was not found on this runner."
           exit 1
         fi
-        ARGS=(--paths "${{ inputs.paths }}" --fail-on "${{ inputs.fail-on }}" --working-directory "${{ inputs.working-directory }}" --github)
-        if [ "${{ inputs.comment }}" = "true" ]; then
+        ARGS=(--paths "$MCPSHIELD_PATHS" --fail-on "$MCPSHIELD_FAIL_ON" --working-directory "$MCPSHIELD_WORKING_DIRECTORY" --github)
+        if [ "$MCPSHIELD_COMMENT" = "true" ]; then
           ARGS+=(--comment)
         fi
         "$PY" "$GITHUB_ACTION_PATH/mcp_scan.py" "${ARGS[@]}"

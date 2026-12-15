@@ -8,11 +8,15 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Parity self-test (pin scorer to the canonical MCPShield engine)
         run: python3 mcp_scan.py --self-test test-fixtures/risk_scoring_cases.json
+
+      - name: Unit tests (linear-time matching, escaped output)
+        run: python3 -m unittest discover -s tests -v
 
       - name: Dogfood the action on the sample config
         id: scan
@@ -44,8 +48,9 @@ jobs:
   # Marketplace-referenced version resolves and runs (not just the local ./ path).
   consume-published:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: scan
         uses: RunTimeAdmin/mcpshield-action@v1
         with:
