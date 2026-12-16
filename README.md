@@ -89,9 +89,13 @@ jobs:
 
 This scores **config-level** signals: shell/exec server types, direct shell
 commands, sensitive filesystem scopes, credential-shaped env var names, and
-hardcoded credentials, including a key in a remote server's URL or headers or a
-value passed to a credential-named argument (`--api-key`, `API_KEY=`). It
-**cannot** see what a server's tools actually do — tool-description poisoning and
+hardcoded credentials, including a key in a remote server's URL or headers, a
+value passed to a credential-named argument (`--api-key`, `API_KEY=`) or a key
+written into an `env` value. A reference such as `${API_KEY}` is not counted, and
+a finding names the type of key, never its value. On its own, a key in `env`
+scores medium. With a second credential-named variable or a second type of key,
+the server scores high or critical, which fails the job at the default `fail-on`.
+The scan **cannot** see what a server's tools actually do — tool-description poisoning and
 CVE/KEV enrichment need a live connection to the running server. For that, run
 the free [MCPShield agent](https://mcpshield.app) with `--deep`. This action is
 the fast pre-merge gate; the agent is the deep scan on the machine.

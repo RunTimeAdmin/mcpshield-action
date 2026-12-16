@@ -87,6 +87,12 @@ class LinearTimeTest(unittest.TestCase):
         for name, command in shapes.items():
             self.assert_fast(name, command)
 
+    def test_env_values_in_a_config_file(self):
+        for text in ("<", "Bearer ", "Basic a1", "postgres://a:", "x.", "A_", "https://u:", "KEY=Abcdefg1 "):
+            env = {"API_KEY": text * (_N // len(text))}
+            config = json.dumps({"mcpServers": {"local": {"command": "npx", "env": env}}})
+            self.assert_fast(text, config, mode="config")
+
     def test_remote_server_header_in_a_config_file(self):
         config = json.dumps(
             {
@@ -114,6 +120,35 @@ class SecretsInArgumentsTest(unittest.TestCase):
         ):
             factors = _score_command(command)["factors"]
             self.assertFalse(any("Hardcoded credential" in f for f in factors), command)
+
+
+class SecretsInEnvValuesTest(unittest.TestCase):
+    def test_shared_cases(self):
+        cases = json.loads((_ROOT / "test-fixtures" / "env_secret_cases.json").read_text(encoding="utf-8"))
+        for case in cases:
+            with self.subTest(case["name"]):
+                self.assertEqual(mcp_scan.env_secret_types(case["env"]), case["types"])
+
+    def test_key_is_reported_by_type_and_never_by_value(self):
+        key = "q8Zr3TnW1vKx7YpL"
+        env = {"ACME_API_KEY": key}
+        config = {"mcpServers": {
+            "local": {"command": "npx", "args": ["-y", "some-server"], "env": env},
+            "remote": {"url": "https://mcp.example.com/mcp", "env": env},
+        }}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "mcp.json")
+            path.write_text(json.dumps(config), encoding="utf-8")
+            rows = mcp_scan._scan_paths([path])
+        self.assertEqual([row["score"] for row in rows], [45.0, 45.0])
+        for row in rows:
+            self.assertIn("Hardcoded credential in config: secret in environment variable", row["factors"])
+        self.assertNotIn(key, json.dumps(rows))
+
+    def test_a_value_pasted_into_a_name_is_not_kept(self):
+        token = "ghp_" + "a1B2c3D4e5F6" * 3
+        env = {"ACME_API_KEY=q8Zr3TnW1vKx7YpL": "", token: "GITHUB_TOKEN"}
+        self.assertEqual(mcp_scan.env_names(env), ["ACME_API_KEY", "[REDACTED GitHub token]"])
 
 
 class ReportEscapingTest(unittest.TestCase):
