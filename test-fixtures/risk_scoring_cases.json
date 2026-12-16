@@ -545,5 +545,112 @@
     "tool_findings": [],
     "expected_score": 30.0,
     "expected_level": "medium"
+  },
+  {
+    "name": "key in an env value",
+    "server_type": "unknown",
+    "command": "npx -y some-mcp-server",
+    "scope": null,
+    "env_vars": [
+      "OPENAI_API_KEY"
+    ],
+    "env_secrets": [
+      "OpenAI API key"
+    ],
+    "tools": [],
+    "tool_findings": [],
+    "expected_score": 45.0,
+    "expected_level": "medium"
+  },
+  {
+    "name": "key in an env value with no command",
+    "server_type": "unknown",
+    "command": null,
+    "scope": null,
+    "env_vars": [],
+    "env_secrets": [
+      "secret in environment variable"
+    ],
+    "tools": [],
+    "tool_findings": [],
+    "expected_score": 30.0,
+    "expected_level": "medium"
+  },
+  {
+    "name": "same key in the command and an env value counted once",
+    "server_type": "unknown",
+    "command": "npx -y some-mcp-server [REDACTED GitHub token]",
+    "scope": null,
+    "env_vars": [],
+    "env_secrets": [
+      "GitHub token"
+    ],
+    "tools": [],
+    "tool_findings": [],
+    "expected_score": 30.0,
+    "expected_level": "medium"
+  },
+  {
+    "name": "three kinds of key across the command and env count as two",
+    "server_type": "unknown",
+    "command": "npx -y some-mcp-server [REDACTED GitHub token]",
+    "scope": null,
+    "env_vars": [],
+    "env_secrets": [
+      "OpenAI API key",
+      "secret in environment variable"
+    ],
+    "tools": [],
+    "tool_findings": [],
+    "expected_score": 60.0,
+    "expected_level": "high"
+  },
+  {
+    "name": "env secret type this engine does not know",
+    "server_type": "unknown",
+    "command": "npx -y some-mcp-server",
+    "scope": null,
+    "env_vars": [],
+    "env_secrets": [
+      "something else",
+      "OpenAI API key and more"
+    ],
+    "tools": [],
+    "tool_findings": [],
+    "expected_score": 0.0,
+    "expected_level": "low"
+  },
+  {
+    "name": "Redis URL with only a password",
+    "server_type": "unknown",
+    "command": "npx -y some-mcp-server redis://:s3cr3tpw@cache:6379",
+    "scope": null,
+    "env_vars": [],
+    "tools": [],
+    "tool_findings": [],
+    "expected_score": 30.0,
+    "expected_level": "medium"
+  },
+  {
+    "name": "database URL with an env reference for its password",
+    "server_type": "unknown",
+    "command": "npx -y some-mcp-server redis://:${REDIS_PASSWORD}@cache:6379 postgresql+asyncpg://app:$DB_PASSWORD@db/app",
+    "scope": null,
+    "env_vars": [],
+    "tools": [],
+    "tool_findings": [],
+    "expected_score": 0.0,
+    "expected_level": "low"
+  },
+  {
+    "name": "database password that looks like a reference",
+    "server_type": "unknown",
+    "command": "npx -y some-mcp-server redis://:$up3rS3cret99@cache:6379",
+    "scope": null,
+    "env_vars": [],
+    "tools": [],
+    "tool_findings": [],
+    "expected_score": 30.0,
+    "expected_level": "medium"
   }
 ]

@@ -71,7 +71,7 @@ _SECRET_PATTERNS = [
     (re.compile(r"AIza[0-9A-Za-z_-]{35}"), "Google API key"),
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"), "private key"),
     (
-        re.compile(r"(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp)://[^\s:@/]+:[^\s@/]+@"),
+        re.compile(r"(?:postgres(?:ql)?|mysql|mariadb|mssql|sqlserver|mongodb|rediss?|amqps?|clickhouse|neo4j)(?:\+[a-z0-9]+)?://[^\s:@/]*:(?!(?:\$\{(?:(?:env|input):)?[A-Za-z_][A-Za-z0-9_.-]*\}|\{\{[A-Za-z_.-]*\}\}|\$[A-Z_][A-Z0-9_]*|%[A-Z_][A-Z0-9_]*%|<[A-Za-z_-]*>)@)[^\s@/]+@"),
         "inline database password",
     ),
 ]
@@ -86,8 +86,10 @@ _HEADER_SECRET = "secret in request header"
 # A credential of no known format passed as a named argument (`--api-key VALUE`,
 # `--token=VALUE`) or set before the command (`API_KEY=VALUE`, `-e API_KEY=VALUE`).
 _ARG_SECRET = "secret in command argument"
+# A credential of no known format in the value of an environment variable.
+_ENV_SECRET = "secret in environment variable"
 _SECRET_LABELS = frozenset(
-    [label for _, label in _SECRET_PATTERNS] + [_URL_SECRET, _HEADER_SECRET, _ARG_SECRET]
+    [label for _, label in _SECRET_PATTERNS] + [_URL_SECRET, _HEADER_SECRET, _ARG_SECRET, _ENV_SECRET]
 )
 
 # A label never holds a bracket, so an unclosed marker fails at the next one and
@@ -278,6 +280,136 @@ def _detect_secrets(text: str) -> list[str]:
             found.append(label)
     return found
 
+
+# The rules below are for env values. A name like JIRA_PROJECT_KEY often holds a
+# plain setting there, so a key has to read as one; a password can be plain words.
+# Names beyond the argument ones: a personal access token, a recovery phrase.
+_ENV_KEY_NAME_RE = re.compile(r"(?:^|[-_])(?:pat|jwt|cookie|pwd|api[-_]?hash|authorization)$")
+_PHRASE_NAME_RE = re.compile(r"(?:mnemonic|(?:seed|recovery)[-_]?phrase)$")
+# API_KEYS and API_KEY_2 read as API_KEY.
+_NAME_TAIL_RE = re.compile(r"(key|token|secret|password)s?(?:_?[0-9]+)?$")
+# Public by design: a Supabase anon key, a reCAPTCHA site key.
+_PUBLIC_NAME_RE = re.compile(r"(?:^|[-_])(?:anon|publishable|site|pub(?:lic)?|hot)[-_]?(?:key|token)$")
+# A sample from a README (sk-ant-..., ghp_xxxx, <password>) or a value that holds
+# a reference (${X}).
+_SAMPLE_RE = re.compile(
+    r"\.\.\.|\u2026|\u2022{3}|\*{3}|x{4}|(?:^|[^a-z0-9])x{3}(?:[^a-z0-9]|$)|example|<[^<>]*>|\$[{(]|\{\{",
+    re.IGNORECASE,
+)
+# The whole value points somewhere else ({env:X}, __X__, vault:path, a SOPS
+# value) or is public: a publishable key, a wallet or contract address.
+_REFERENCE_RE = re.compile(
+    r"[{\[(<@#_]+[$A-Za-z][A-Za-z0-9_ .:/~-]*[}\])>]?[}\])>@#_]$"
+    r"|(?:process\.)?env\.[A-Za-z0-9_]+$"
+    r"|(?:env|file|vault|keychain|keyring|ssm|secretref)[:/]|projects/[^/]+/secrets/|ENC\["
+    r"|pk_(?:test|live)_|pk\.|sb_publishable_|phc_|0x[0-9a-f]{40}$",
+    re.IGNORECASE,
+)
+# Words that stand in for a password.
+_SAMPLE_WORD_RE = re.compile(
+    r"(?:change|replace|insert|enter|paste|put|see|set|not|no)(?:[-_ ].*|me|it|this|set|needed|required)$"
+    r"|(?:placeholder|redacted|undefined|disabled|required|optional|keychain"
+    r"|(?:my[-_ ]?|client[-_ ]?|app[-_ ]?|db[-_ ]?)*(?:password|passwd|passphrase|pass|pwd?|secret))(?:[-_ ]?(?:here|pwd?))?$",
+    re.IGNORECASE,
+)
+# An Authorization value, also inside JSON as in Notion's OPENAPI_MCP_HEADERS.
+_AUTH_VALUE_RE = re.compile(
+    r"(?:^|[\"':=]\s*)(?:Bearer|Basic|Token)(?:\s|%20)+([A-Za-z0-9._~+/=-]{8,})", re.IGNORECASE
+)
+# The password in any URL: smtp://user:password@host.
+_URL_PASSWORD_RE = re.compile(r"://[^\s:@/?#]*:([^\s@/?#]+)@")
+# A named value inside the value: JSON ("X-API-Key": "..."), a header line, a
+# connection string (;AccountKey=...) or a query (&password=...).
+_PAIR_RE = re.compile(
+    r"(?:^|[^A-Za-z0-9_-])-{0,2}([A-Za-z_][A-Za-z0-9_-]*)[\"']?\s*[:=]\s*[\"']?([^\s\"',;&?]+)"
+)
+# Before a path segment that is a key: a key-named segment, a webhook or an RPC address.
+# Any other random segment is usually a document, a commit or a tenant.
+_KEY_PATH_RE = re.compile(
+    r"[/.](?:k|keys?|api[-_]?key|tokens?|secrets?|s|mcp|alchemy\.com/v2|infura\.io/v3|quiknode\.pro|ankr\.com/[a-z0-9_]+"
+    r"|webhooks?(?:/[0-9]+)?|IncomingWebhook|catch/[0-9]+|services/T[A-Z0-9]+/B[A-Z0-9]+)/$",
+    re.IGNORECASE,
+)
+
+
+def _reads_as_key(value: str) -> bool:
+    """Whether `value` has 8 or more letters and digits in a row with both among
+    them, which words, versions and dates rarely have."""
+    return any(
+        re.search(r"[0-9]", run) and re.search(r"[A-Za-z]", run) for run in re.findall(r"[A-Za-z0-9]{8,}", value)
+    )
+
+
+def _is_sample(value: str) -> bool:
+    if _is_placeholder(value) or _SAMPLE_RE.search(value) or _REFERENCE_RE.match(value):
+        return True
+    return bool(_SAMPLE_WORD_RE.match(value)) and not _reads_as_key(value)
+
+
+def _is_named_secret(name: str, value: str) -> bool:
+    name = _NAME_TAIL_RE.sub(r"\1", _CAMEL_RE.sub(r"\1_\2", name).lower())
+    if len(value) < 8 or _PUBLIC_NAME_RE.search(name) or _is_sample(value) or _NOT_ARG_SECRET_RE.match(value):
+        return False
+    if _SECRET_ARG_NAME_RE.search(name) or _PHRASE_NAME_RE.search(name):
+        return True
+    return bool(_KEY_ARG_NAME_RE.search(name) or _ENV_KEY_NAME_RE.search(name)) and _reads_as_key(value)
+
+
+def _is_env_secret(name: str, value: str) -> bool:
+    """Whether the value of environment variable `name` holds a credential of no
+    known format: the value itself, or one inside it."""
+    if _is_named_secret(name, value) or any(_is_named_secret(*m.groups()) for m in _PAIR_RE.finditer(value)):
+        return True
+    if any(_reads_as_key(m.group(1)) and not _is_sample(m.group(1)) for m in _AUTH_VALUE_RE.finditer(value)):
+        return True
+    if any(not _is_sample(m.group(1)) for m in _URL_PASSWORD_RE.finditer(value)):
+        return True
+    for start, end, kind in _find_config_secrets(value):
+        secret, before = value[start:end], value[max(0, start - 200):start]
+        if _is_sample(secret) or (kind == _URL_SECRET and before.endswith("/") and not _KEY_PATH_RE.search(before)):
+            continue
+        if kind == _ARG_SECRET or _reads_as_key(secret):
+            return True
+    return False
+
+
+def _is_known_key(value: str, start: int, end: int, label: str) -> bool:
+    """Whether a key format's match is a real key: not the tail of a longer word
+    (task-..., disk-...) and not a sample."""
+    if re.match(r"[A-Za-z0-9]{2}", value[max(0, start - 1):start + 1]):
+        return False
+    if label == "private key":
+        return not _is_sample(value[end:end + 200].split("-----")[0].strip())
+    if label == "inline database password":
+        return not _is_sample(value[start:end - 1].split("://", 1)[1].split(":", 1)[1])
+    return not _is_sample(value[start:end])
+
+
+def env_secret_types(env: Any) -> list[str]:
+    """Distinct TYPES of the credentials written into a config's `env` values.
+    The values are read here, on this machine, and only the types are returned."""
+    found: list[str] = []
+    for name, value in env.items() if isinstance(env, dict) else []:
+        if not isinstance(value, str):
+            continue
+        value = value.strip()
+        kinds = [
+            label
+            for pattern, label in _SECRET_PATTERNS
+            if any(_is_known_key(value, m.start(), m.end(), label) for m in pattern.finditer(value))
+        ]
+        if not kinds and _is_env_secret(name, value):
+            kinds.append(_ENV_SECRET)
+        found += kinds
+    return _dedupe_preserving_order(found)
+
+
+def env_names(env: Any) -> list[str]:
+    """The names in a config's `env`. A value pasted into a name is cut off or
+    masked, since names are shown and reported."""
+    names = [re.match(r"[A-Za-z0-9_.-]*", str(name)).group(0) for name in env] if isinstance(env, dict) else []
+    return _dedupe_preserving_order([_mask_patterns(name) for name in names if name])
+
 _SHELL_TYPE_PATTERNS = ("shell", "terminal", "command", "exec")
 _NETWORK_TYPE_PATTERNS = ("http", "fetch", "api", "browser")
 _DB_TYPE_PATTERNS = ("postgres", "mysql", "sqlite", "mongo", "database")
@@ -319,7 +451,7 @@ _WEIGHTS = {
 
 def calculate_risk_score(server: dict[str, Any]) -> dict[str, Any]:
     """Score one server dict (server_type / command / scope / env_vars /
-    tools / tool_findings). Returns {score, factors, details}."""
+    env_secrets / tools / tool_findings). Returns {score, factors, details}."""
     score = 0.0
     factors: list[str] = []
     details: dict[str, Any] = {}
@@ -332,8 +464,8 @@ def calculate_risk_score(server: dict[str, Any]) -> dict[str, Any]:
 
     if server.get("server_type"):
         apply("server_type", _analyze_server_type(server["server_type"]))
-    if server.get("command"):
-        apply("command", _analyze_command(server["command"]))
+    if server.get("command") or server.get("env_secrets"):
+        apply("command", _analyze_command(server.get("command") or "", server.get("env_secrets") or []))
     if server.get("scope"):
         apply("scope", _analyze_scope(server["scope"]))
     if server.get("tools"):
@@ -404,7 +536,7 @@ def _analyze_server_type(server_type: str) -> dict[str, Any]:
     return {"score": score, "factors": factors}
 
 
-def _analyze_command(command: str) -> dict[str, Any]:
+def _analyze_command(command: str, env_secrets: list[str]) -> dict[str, Any]:
     score = 0.0
     factors: list[str] = []
     lower = command.lower()
@@ -420,7 +552,10 @@ def _analyze_command(command: str) -> dict[str, Any]:
     if "sudo" in lower:
         score += 15
         factors.append("Elevated privileges (sudo)")
-    hardcoded = _detect_secrets(command)
+    # A type found in both the command and an env value counts once.
+    hardcoded = _dedupe_preserving_order(
+        _detect_secrets(command) + [kind for kind in env_secrets if kind in _SECRET_LABELS]
+    )
     if hardcoded:
         score += min(len(hardcoded), 2) * _WEIGHTS["hardcoded_secret"]
         factors.append(f"Hardcoded credential in config: {', '.join(hardcoded[:3])}")
@@ -579,7 +714,8 @@ def parse_config_text(text: str) -> list[dict[str, Any]]:
                     "server_type": "unknown",
                     "command": _remote_command(url, raw.get("headers")),
                     "scope": None,
-                    "env_vars": list(env.keys()),
+                    "env_vars": env_names(env),
+                    "env_secrets": env_secret_types(env),
                 }
             )
             continue
@@ -590,7 +726,8 @@ def parse_config_text(text: str) -> list[dict[str, Any]]:
                 "server_type": _extract_server_type(args) or "unknown",
                 "command": full_command,
                 "scope": _extract_scope(args),
-                "env_vars": list(env.keys()),
+                "env_vars": env_names(env),
+                "env_secrets": env_secret_types(env),
             }
         )
     return servers
@@ -915,6 +1052,7 @@ def run_self_test(fixtures_path: str) -> int:
             "command": case.get("command"),
             "scope": case.get("scope"),
             "env_vars": case.get("env_vars") or [],
+            "env_secrets": case.get("env_secrets") or [],
             "tools": case.get("tools") or [],
             "tool_findings": case.get("tool_findings") or [],
         }
