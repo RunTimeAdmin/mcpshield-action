@@ -4,16 +4,41 @@
 [![GitHub Marketplace](https://img.shields.io/badge/GitHub%20Marketplace-mcpshield--action-2ea44f?logo=github&logoColor=white)](https://github.com/marketplace/actions/mcpshield-mcp-config-scan)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
-Static, shift-left risk scan for **MCP config files** committed to a repo
-(`mcp.json`, `.cursor/mcp.json`, `cline_mcp_settings.json`,
-`claude_desktop_config.json`, ...). It scores every MCP server the same way the
-[MCPShield](https://mcpshield.app) dashboard does and can fail a PR before a
-risky server ever reaches a developer's machine.
+Fails the pull request that adds a risky MCP server to a committed config file, without starting the server or
+calling any API.
 
-- **Zero dependencies** — standard-library Python only. No `pip install`, no API
-  key, no network call. Nothing leaves the runner.
-- **Same engine** — a faithful port of MCPShield's risk scorer, pinned to the
-  same fixtures as the backend, dashboard, and desktop app.
+Unlike Snyk Agent Scan (formerly mcp-scan), which connects to each server to read its tools, this action only reads the
+file. It finds `mcp.json`, `.mcp.json`, `claude_desktop_config.json`, `cline_mcp_settings.json` and
+`mcp_settings.json` anywhere in the repo, including `.cursor/` and `.vscode/`. It is standard-library Python with no
+`pip install`, no API key and no network call, so it runs the same on a fork's pull request. Each server gets the score
+the [MCPShield](https://mcpshield.app) dashboard would give it: 45 shared test cases pin the two together
+(`python3 mcp_scan.py --self-test test-fixtures/risk_scoring_cases.json`).
+
+```jsonc
+// HIGH 65: fails the job at the default fail-on: high
+// signals: Direct shell execution (bash), Sensitive env vars: DEPLOY_TOKEN, AWS_SECRET_ACCESS_KEY
+"deploy": {
+  "command": "bash",
+  "args": ["-c", "./scripts/deploy.sh"],
+  "env": { "DEPLOY_TOKEN": "${DEPLOY_TOKEN}", "AWS_SECRET_ACCESS_KEY": "${AWS_SECRET_ACCESS_KEY}" }
+}
+
+// before: MEDIUM 35 (Filesystem access, Access to sensitive path: /home)
+"args": ["-y", "@modelcontextprotocol/server-filesystem", "/home"]
+
+// after: LOW 15 (Filesystem access)
+"args": ["-y", "@modelcontextprotocol/server-filesystem", "./docs"]
+```
+
+It also catches keys written into the config: in a remote server's URL or headers, after `--api-key`, or as an `env`
+value. A finding names the type of key, never its value. Results land in the job summary, as inline annotations and,
+if you turn it on, as one sticky comment on the pull request.
+
+```yaml
+- uses: RunTimeAdmin/mcpshield-action@v1
+  with:
+    fail-on: high   # critical | high | medium | low | never
+```
 
 ## Usage
 
